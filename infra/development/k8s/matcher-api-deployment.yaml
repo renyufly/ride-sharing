@@ -25,9 +25,6 @@ spec:
             limits:
               memory: "4Gi"
               cpu: "2"
-          # env:
-          #   # Accessing an env variable from the app-config config map
-          #   - name: MATCHER_HTTP_ADDR
           env:
             - name: POD_NAME
               valueFrom:

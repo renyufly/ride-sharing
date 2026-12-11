@@ -1,110 +1,106 @@
-# Ride Sharing Matcher
+# Matcher
 
-该项目包含一个可配置、可观测的骑手与订单匹配系统，支持订单流量模型、最近骑手策略、Top-K 负载均衡策略、骑手容量限制、Deferred 订单重试及前端结果展示。
+骑手与订单匹配实验平台，包含模拟匹配、实时 WebSocket 派单、MongoDB 异步订单调度和匹配结果可视化。
 
-## 启动项目
+## 本地启动
 
-启动前请确保 Docker、Kubernetes、kubectl 和 Tilt 已安装并可用。在项目根目录执行：
+当前保留的开发环境使用 Docker、Kubernetes、kubectl 和 Tilt。
+
+1. 首次启动时，将 `infra/development/k8s/secrets.template.yaml` 复制为同目录的 `secrets.yaml`。已有文件时直接检查配置，不要覆盖。
+2. 填写 MongoDB URI、内部完成订单 token 和扩缩容管理 token。MongoDB 需要支持多文档事务的副本集部署。
+3. 确认 Kubernetes 已启动且当前 kubectl context 指向本地开发集群，然后在项目根目录执行：
 
 ```bash
 tilt up
 ```
 
-等待 Tilt 中相关资源启动完成后，访问：
+| 入口 | 地址 |
+| --- | --- |
+| Matcher 首页 | <http://localhost:3000> |
+| 实时派单 | <http://localhost:3000/matcher?mode=live> |
+| 模拟匹配与性能分析 | <http://localhost:3000/matcher?mode=simulation> |
+| Matcher API | <http://localhost:8082> |
+| Tilt 控制台 | <http://localhost:10350> |
 
-- Matcher 首页：<http://localhost:3000>
-- 匹配系统：<http://localhost:3000/matcher>
-- Matcher API：<http://localhost:8082>
-- Tilt 控制台：<http://localhost:10350>
+前端单独开发和配置说明见 [web/README.md](web/README.md)，开发部署文件说明见 [infra/README.md](infra/README.md)。当前没有生产部署配置；后续 CNB 流水线和 Compose 部署需要另行添加。
 
-`/matcher` 页面可以配置骑手数、订单数、到达窗口、流量模型、匹配算法、调度策略、Top-K、骑手容量及并发参数，并查看吞吐、延迟、公平性、资源使用、地图和 Deferred 重试结果。
+## 功能与调用链
 
-## 匹配系统设计
+- **模拟匹配**：配置骑手数、订单数、流量模型、空间索引、并发参数与骑手容量，查看吞吐、延迟、公平性、资源使用和地图结果。
+- **实时派单**：通过骑手 WebSocket 连接发送邀请，处理接单、拒单、超时与重新分配。
+- **异步单订单调度**：MongoDB 保存订单、骑手会话、网关心跳与邀请状态，后台 worker 完成调度和投递。
+- **Deferred 重试**：CLI 使用 JSONL 保存及重放未分配订单；Web 使用进程内 Session 重试。
+- **实例管理**：在 Kubernetes 环境中，通过管理 token 查询和调整 Matcher 副本数。
 
-匹配系统的主要调用链如下：
+模拟匹配的主要流程：
 
 ```text
-Matcher 前端
-    ↓ POST /matcher/run 或 /matcher/retry
-Matcher API
-    ↓
-Match Runner
-    ├─ 生成骑手与订单
-    ├─ 构建空间索引
-    ├─ 启动资源监控
-    └─ 执行 Pipeline
-          ├─ Producer
-          ├─ 有界 Batch Channel
-          ├─ Candidate Worker Pool
-          └─ Coordinator
-                 ├─ Assignment
-                 └─ Deferred Sink
+前端 / CLI → Run 编排 → 生成骑手与订单 → 构建空间索引
+                                      ↓
+Producer → 有界 Batch Channel → 候选搜索 Worker → Coordinator
+                                                  ├─ 分配与统计
+                                                  └─ Deferred
 ```
 
-系统提供两种调度策略：
+`nearest` 选择最近骑手；`balanced` 搜索 Top-K 候选，并在距离与容量限制内优先选择负载较低的骑手。Balanced 流水线并行搜索候选，由单个 Coordinator 按订单 Sequence 顺序协调最终分配。
 
-- `nearest`：将订单分配给距离最近的骑手。
-- `balanced`：先搜索最近的 Top-K 骑手，再在距离限制和容量限制内优先选择当前负载较低的骑手。
-
-Balanced Pipeline 允许 Candidate Worker 并行搜索候选，但由单个 Coordinator 按订单 Sequence 顺序完成最终决策。Coordinator 独占骑手负载状态，从而避免数据竞争和并发超额分配，并保持结果可重复。
-
-无法完成分配的订单进入 Deferred：
-
-- `capacity_exhausted`：符合条件的候选骑手均达到容量上限。
-- `window_expired`：订单轮到最终决策时已经超过分配窗口。
-
-CLI 使用 JSONL 保存和重放 Deferred 订单；Web 页面使用内存 Session 发起下一轮 Retry。
-
-## `internal` 目录组织
+## 代码结构
 
 ```text
+cmd/
+├─ matcher/                    CLI 实验入口
+└─ matcherapi/                 HTTP、WebSocket 服务及后台任务装配
 internal/
-├─ config/       运行参数、默认值、命令行解析与配置校验
-├─ deferred/     Deferred 订单的文件/内存存储与重放
-├─ generator/    骑手和订单生成，以及订单到达模型
-├─ geo/          经纬度边界、坐标投影及距离计算基础
-├─ matcher/      候选骑手搜索接口及空间搜索算法
-│  ├─ bruteforce/  全量扫描搜索
-│  └─ kdtree/      KD-Tree 最近邻与 Top-K 搜索
-├─ matcherapi/   Matcher HTTP 请求、响应、Handler 与 DTO 映射
-├─ matchrun/     CLI 和 HTTP 共用的一次匹配实验编排器
-├─ model/        Rider、Order、Assignment 等核心领域模型
-├─ pipeline/     Producer、Worker、Coordinator、Balanced 和性能统计
-├─ report/       骑手负载公平性及匹配距离报告
-└─ resource/     Go 堆内存、GC、Goroutine 等运行资源监控
-```
-
-### 各层职责
-
-- `config`：统一表达订单量、时间窗口、到达模型、算法、策略、并发参数、容量和 Deferred 配置。
-- `generator`：根据固定 Seed 生成可重复数据，支持 `uniform-window`、`front-loaded-burst` 和 `unbounded` 到达模型。
-- `geo`：将地理坐标转换为适合空间搜索的二维坐标。
-- `matcher`：只负责候选搜索，不维护骑手负载；可选择 Brute Force 或 KD-Tree。
-- `pipeline`：负责有界并发、背压、候选搜索、顺序协调、最终分配、Deferred 判定和延迟统计。
-- `deferred`：通过 Source/Sink 抽象提供 JSONL 持久化及 Web 内存重试。
-- `matchrun`：组装 Generator、Matcher、Pipeline、Deferred 和 Resource Monitor，供 CLI 与 API 共用。
-- `matcherapi`：负责 HTTP 边界校验、单任务运行控制、Retry Session 和前端响应转换。
-- `report`：计算每名骑手订单数、零订单骑手、标准差、变异系数及匹配距离分布。
-- `resource`：采样内存、分配、GC、Goroutine 和栈使用情况。
-
-这种组织将候选搜索、调度决策、运行编排、HTTP 协议和展示层解耦，便于独立测试、替换算法以及扩展新的订单来源或 Deferred 存储方式。
-
-## Matcher 前端
-
-```text
-web/src/
+├─ domain/                     骑手、订单、匹配与派单领域模型
 ├─ app/
-│  ├─ page.tsx                 Matcher 独立首页
-│  └─ matcher/
-│     ├─ page.tsx              读取 mode 参数并选择初始模式
-│     ├─ MatcherWorkspace.tsx  实时派单与模拟匹配工作台
-│     ├─ useMatcherPage.ts     模拟实验与 Deferred Retry 状态
-│     ├─ MatcherView.tsx       模拟匹配配置与结果展示
-│     └─ LiveDispatchDemo.tsx  实时派单交互
-├─ components/
-│  ├─ matcher/                Matcher 协议与结果地图
-│  └─ ui/card.tsx             通用 Card 组件
-└─ lib/utils.ts               样式工具
+│  ├─ dispatch/                实时与异步派单逻辑
+│  ├─ matching/                匹配流水线与协调器
+│  ├─ report/                  距离及负载公平性统计
+│  └─ run/                     实验编排与重放
+├─ adapter/
+│  ├─ deferred/                文件及内存 Deferred 存储
+│  ├─ kubernetes/              副本管理
+│  ├─ mongostore/              MongoDB 订单与会话存储
+│  ├─ realtime/                骑手连接管理
+│  ├─ session/                 实验 Session
+│  ├─ simulation/              实验数据生成与组装
+│  └─ spatial/                 Brute Force、KD-Tree
+├─ platform/                   参数配置与资源指标
+└─ transport/                  HTTP、WebSocket 协议和 Handler
+shared/
+├─ db/                         MongoDB 连接
+└─ env/                        环境变量读取
+web/src/
+├─ app/page.tsx                独立 Matcher 首页
+├─ app/matcher/                实时派单与模拟匹配工作台
+├─ components/matcher/         地图与 HTTP 数据结构
+├─ components/ui/card.tsx      通用 Card
+└─ lib/utils.ts                样式工具
+infra/development/             当前 Tilt 开发配置
+docs/archive/                  旧项目及历史设计资料
 ```
 
-首页提供 `/matcher?mode=live` 和 `/matcher?mode=simulation` 两个入口；直接访问 `/matcher` 默认进入实时派单。工作台支持切换模式和返回首页。HTTP 数据结构集中定义在 `components/matcher/contracts.ts`，地图按客户端能力动态加载，避免 Leaflet 参与服务端渲染。前端开发与验证命令见 [web/README.md](web/README.md)。
+`useMatcherPage.ts` 管理实验和 Retry 状态，`MatcherView.tsx` 展示模拟结果，`LiveDispatchDemo.tsx` 处理实时派单交互。地图仅在客户端加载。
+
+## 验证
+
+在项目根目录执行 Go 检查：
+
+```bash
+go test ./...
+go build ./cmd/...
+```
+
+在 `web/` 下执行前端检查：
+
+```bash
+npm ci
+npm run lint
+npm run build
+```
+
+## 文档
+
+[文档索引](docs/README.md) 列出当前使用说明与历史归档。归档中的旧路径、服务名和部署命令仅用于理解历史实现，不作为当前操作指引。
+
+保留原项目许可：[LICENSE](LICENSE)。

@@ -1,17 +1,38 @@
-# Exclude directories
+# Source control, documentation, and local tooling
 .git/
-node_modules/
-dist/
-*.log
-web/.next/
-web/node_modules/
-
-# Exclude editor and OS files
+.github/
+.cnb/
+docs/
+README*.md
+AGENTS.md
+__AGENTS.md
+__.md
 .idea/
 .vscode/
 .DS_Store
+.playwright-cli/
+output/
 
-# Include shared code
-!shared/
+# Local credentials and environment files
+**/.env
+**/.env.*
+!**/.env.example
+**/.envrc
+**/secrets.yaml
+**/*.pem
+**/*.key
 
-proto/
+# Dependencies and generated output
+**/node_modules/
+**/.next/
+**/dist/
+**/dist-ssr/
+**/*.log
+**/*.exe
+**/*.tsbuildinfo
+bin/
+tmp/
+
+# Tilt builds this binary on the host before building the API image.
+build/*
+!build/matcher-api
