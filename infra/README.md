@@ -1,6 +1,14 @@
 # 部署配置
 
-当前仅保留 Matcher 的 Tilt / Kubernetes 本地开发配置。旧拼车服务、RabbitMQ、Jaeger 及其 ConfigMap 已移除；本目录尚无 CNB CI/CD 或生产 Compose 配置。
+本目录包含 Matcher 的 Tilt / Kubernetes 本地开发配置、生产镜像 Dockerfile，以及 CI 容器冒烟测试。旧拼车服务、RabbitMQ、Jaeger 及其 ConfigMap 已移除；尚无生产 Compose 或服务器 CD 配置。
+
+## CI 与生产镜像
+
+- `production/docker/matcher-api.Dockerfile`：在 Linux 容器内检查、测试和编译 Go，无需本地 `build/` 产物。
+- `production/docker/web.Dockerfile`：检查并生成 Next.js standalone 运行镜像。
+- `ci/smoke.sh`、`ci/smoke.mjs`：检查两个生产容器的启动与 HTTP 调用。
+
+CNB 入口为根目录 `.cnb.yml`，触发规则和手动推送步骤见 [docs/ci.md](../docs/ci.md)。
 
 ## 保留的文件
 

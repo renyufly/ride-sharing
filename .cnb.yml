@@ -1,0 +1,40 @@
+# Tests and release builds run inside Docker, so the CNB job only needs Docker CLI.
+.pipeline: &pipeline
+  name: matcher-ci
+  runner:
+    tags: cnb:arch:amd64
+    cpus: 4
+  services:
+    - docker
+  stages:
+    - name: Check and build Matcher API
+      timeout: 30m
+      script: |
+        set -eu
+        docker build --platform linux/amd64 --progress=plain -f infra/production/docker/matcher-api.Dockerfile -t matcher-api:ci .
+    - name: Check and build Web
+      timeout: 30m
+      script: |
+        set -eu
+        docker build --platform linux/amd64 --progress=plain -f infra/production/docker/web.Dockerfile -t matcher-web:ci .
+    - name: Smoke test release containers
+      timeout: 5m
+      script: sh infra/ci/smoke.sh
+    - name: Publish commit images
+      if: '[ "$CNB_EVENT" = "push" ] && [ "$CNB_BRANCH" = "deployment" ]'
+      timeout: 15m
+      script: |
+        set -eu
+        image_base="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
+        docker tag matcher-api:ci "${image_base}/matcher-api:${CNB_COMMIT}"
+        docker tag matcher-web:ci "${image_base}/web:${CNB_COMMIT}"
+        docker push "${image_base}/matcher-api:${CNB_COMMIT}"
+        docker push "${image_base}/web:${CNB_COMMIT}"
+        printf 'Published API: %s/matcher-api:%s\n' "$image_base" "$CNB_COMMIT"
+        printf 'Published Web: %s/web:%s\n' "$image_base" "$CNB_COMMIT"
+
+$:
+  push:
+    - <<: *pipeline
+  pull_request:
+    - <<: *pipeline

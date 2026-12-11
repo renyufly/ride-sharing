@@ -22,11 +22,11 @@ tilt up
 | Matcher API | <http://localhost:8082> |
 | Tilt 控制台 | <http://localhost:10350> |
 
-前端单独开发和配置说明见 [web/README.md](web/README.md)，开发部署文件说明见 [infra/README.md](infra/README.md)。当前没有生产部署配置；后续 CNB 流水线和 Compose 部署需要另行添加。
+前端单独开发和配置说明见 [web/README.md](web/README.md)，开发部署文件说明见 [infra/README.md](infra/README.md)。CNB 自动检查与生产镜像发布已配置，手动推送步骤见 [docs/ci.md](docs/ci.md)；服务器部署和 Compose 配置尚未接入。
 
 ## 本地使用 Docker 和 Kubernetes 启动及分布式实例
 
-以下步骤面向本地开发集群，示例使用 `default` 命名空间。命令以 Windows PowerShell 7 为主；Docker Desktop 可作为 Docker 引擎和本地 Kubernetes 集群。Go 版本以 `go.mod` 为准，当前至少为 1.25；Tilt 会在宿主机编译 Go，因此本机也需要安装 Go。前端由 Dockerfile 在 Node 20 容器内构建。
+以下步骤面向本地开发集群，示例使用 `default` 命名空间。命令以 Windows PowerShell 7 为主；Docker Desktop 可作为 Docker 引擎和本地 Kubernetes 集群。前端由 Dockerfile 在 Node 20 容器内构建。
 
 ### 1. 确认 Docker、Kubernetes 与资源配置
 
@@ -43,11 +43,17 @@ tilt version
 
 确认当前 context 是准备使用的本地集群，节点状态为 `Ready`。如果使用 Docker Desktop，可以执行 `kubectl config use-context docker-desktop`；其他本地集群使用各自的 context 名称。
 
-当前 API 清单默认启动 **2 个副本，每个副本请求 2 CPU / 4 GiB 内存**；前端另需资源，滚动更新也可能临时增加 Pod。首次完整体验模拟 Retry 或多笔订单流时，先在 `infra/development/k8s/matcher-api-deployment.yaml` 中把 `spec.replicas` 改为 `1`；测试分布式单笔订单时再改回 `2`。资源不足时还需要按实验规模调整 `requests` 和 `limits`。当前 Tilt 编译目标固定为 `linux/amd64`，此说明以 x86_64 本地节点为前提。
+当前 API 清单默认启动 **2 个副本，每个副本请求 2 CPU / 4 GiB 内存**；前端另需资源，滚动更新也可能临时增加 Pod。
+
+首次完整体验模拟 Retry 或多笔订单流时，先在 `infra/development/k8s/matcher-api-deployment.yaml` 中把 `spec.replicas` 改为 `1`；
+
+测试分布式单笔订单时再改回 `2`。资源不足时还需要按实验规模调整 `requests` 和 `limits`。当前 Tilt 编译目标固定为 `linux/amd64`，此说明以 x86_64 本地节点为前提。
 
 ### 2. 准备可共享的 MongoDB 与密钥
 
-所有 Matcher Pod 必须连接同一个 MongoDB 数据库。邀请、接单和完成订单涉及多文档事务，不能使用普通 standalone MongoDB；需要副本集或支持事务的托管数据库。MongoDB 副本集初始化方式见 [官方说明](https://www.mongodb.com/docs/manual/tutorial/convert-standalone-to-replica-set/)。
+所有 Matcher Pod 必须连接同一个 MongoDB 数据库。邀请、接单和完成订单涉及多文档事务，不能使用普通 standalone MongoDB；需要副本集或支持事务的托管数据库。
+
+MongoDB 副本集初始化方式见 [官方说明](https://www.mongodb.com/docs/manual/tutorial/convert-standalone-to-replica-set/)。
 
 如果已有可供 Pod 访问的副本集，直接填写其 URI。注意：Pod 中的 `localhost` 指向该 Pod 自身，不能用 `mongodb://localhost:27017` 连接宿主机数据库；副本集公布的成员地址也必须能从 Pod 内访问。
 
@@ -83,7 +89,7 @@ if (-not (Test-Path infra/development/k8s/secrets.yaml)) {
 | `matcher-internal` / `token` | 自定义随机 token，供内部完成订单接口使用 |
 | `matcher-scaling` / `token` | 另一个随机 token，供页面副本管理功能使用 |
 
-后两个 token 应分别设置，并在所有 Matcher 副本间保持一致。真实 `secrets.yaml` 已被 Git 和 Docker 构建上下文排除。
+后两个 token 应分别设置，并在所有 Matcher 副本间保持一致。
 
 ### 3. 用 Tilt 构建 Docker 镜像并启动前后端
 
@@ -295,4 +301,4 @@ npm run build
 
 [文档索引](docs/README.md) 列出当前使用说明与历史归档。归档中的旧路径、服务名和部署命令仅用于理解历史实现，不作为当前操作指引。
 
-保留原项目许可：[LICENSE](LICENSE)。
+项目许可：[LICENSE](LICENSE)。
