@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Matcher 前端
 
-## Getting Started
+独立的 Matcher 首页和工作台，使用 Next.js、React、Tailwind CSS 与 Leaflet。
 
-First, run the development server:
+## 启动
+
+在 `web/` 下执行：
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `/`：Matcher 首页。
+- `/matcher?mode=live`：实时派单。
+- `/matcher?mode=simulation`：模拟匹配与性能分析。
+- `/matcher`：默认进入实时派单。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+独立启动前端时，使用 `MATCHER_API_URL=http://localhost:8082` 指向本地后端。Tilt 环境默认使用 `http://matcher-api:8082`。HTTP 请求通过 `/matcher-api/*` 转发。
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+实时派单还需要可连接的 Matcher WebSocket；目前默认地址为页面主机的 `8082` 端口，可通过构建前设置 `NEXT_PUBLIC_MATCHER_WS_URL` 覆盖。单订单异步派单需要后端启用 MongoDB 调度模式；页面内的副本管理功能需要 Kubernetes 和后端管理 token。
 
-## Learn More
+## 验证与生产构建
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run lint
+npm run build
+npm start
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+首页本身不依赖后端或在线字体服务。匹配实验和实时派单需要后端运行，地图瓦片需要网络访问。
